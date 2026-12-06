@@ -31,8 +31,11 @@ export const createApp = () => {
     secret: process.env.SESSION_SECRET,
     resave: false,
     saveUninitialized: false,
+    // 요청마다 쿠키 만료와 Redis TTL을 다시 늘려, 마지막 접속 시점부터 maxAge 동안 로그인을 유지한다.
+    rolling: true,
     cookie: {
-      maxAge: Number(process.env.SESSION_COOKIE_MAX_AGE),
+      // 기본 30일
+      maxAge: Number(process.env.SESSION_COOKIE_MAX_AGE) || 30 * 24 * 60 * 60 * 1000,
       secure: isProduction,
       sameSite: 'lax'
     }
