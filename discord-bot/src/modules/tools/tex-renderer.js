@@ -12,11 +12,10 @@ import { AllPackages } from 'mathjax-full/js/input/tex/AllPackages.js';
 const FOREGROUND = '#ffffff';
 // 디스코드 기본(다크) 테마의 채팅 배경색. 투명으로 두면 라이트 테마에서 흰 글씨가 안 보여서 칠한다.
 const BACKGROUND = '#313338';
-const EX_PX = 20; // 1ex의 픽셀 크기 (본문 글자 크기 ≈ 40px)
-const PADDING_PX = 24;
-// 짧은 수식(x, 1 등)은 이미지가 작아져 디스코드가 크게 늘려 보여준다.
-// 이미지 너비를 최소 이만큼 두고 수식을 가운데 놓아, 짧은 수식도 글자 크기가 다른 수식과 비슷하게 보이게 한다.
-const MIN_WIDTH_PX = 400;
+const FONT_SIZE_PX = 20; // 본문 글자 크기 (분수·첨자는 MathJax가 더 작게 그린다)
+// MathJax는 SVG 크기를 ex(소문자 x 높이) 단위로 준다. 기본 글꼴의 x 높이는 글자 크기의 0.442배.
+const EX_PX = FONT_SIZE_PX * 0.442;
+const PADDING_PX = 12;
 const MAX_SVG_LENGTH = 500_000;
 const MAX_SIDE_PX = 4000;
 
@@ -81,13 +80,12 @@ const toSvg = (source) => {
   const inner = adaptor.outerHTML(node).replaceAll('currentColor', FOREGROUND);
   if (inner.length > MAX_SVG_LENGTH) throw new TexError('수식이 너무 복잡합니다.');
 
-  // 여백과 배경을 두른 바깥 SVG로 감싼다. 최소 너비보다 좁으면 좌우 여백을 늘려 가운데 정렬한다.
-  const outerWidth = Math.max(MIN_WIDTH_PX, Math.ceil(width + PADDING_PX * 2));
+  // 여백과 배경을 두른 바깥 SVG로 감싼다
+  const outerWidth = Math.ceil(width + PADDING_PX * 2);
   const outerHeight = Math.ceil(height + PADDING_PX * 2);
-  const offsetX = (outerWidth - width) / 2;
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${outerWidth}" height="${outerHeight}">`
     + `<rect width="100%" height="100%" fill="${BACKGROUND}"/>`
-    + `<g transform="translate(${offsetX} ${PADDING_PX})">${inner}</g>`
+    + `<g transform="translate(${PADDING_PX} ${PADDING_PX})">${inner}</g>`
     + '</svg>';
 };
 
