@@ -14,6 +14,9 @@ const FOREGROUND = '#ffffff';
 const BACKGROUND = '#313338';
 const EX_PX = 20; // 1ex의 픽셀 크기 (본문 글자 크기 ≈ 40px)
 const PADDING_PX = 24;
+// 짧은 수식(x, 1 등)은 이미지가 작아져 디스코드가 크게 늘려 보여준다.
+// 이미지 너비를 최소 이만큼 두고 수식을 가운데 놓아, 짧은 수식도 글자 크기가 다른 수식과 비슷하게 보이게 한다.
+const MIN_WIDTH_PX = 400;
 const MAX_SVG_LENGTH = 500_000;
 const MAX_SIDE_PX = 4000;
 
@@ -78,12 +81,13 @@ const toSvg = (source) => {
   const inner = adaptor.outerHTML(node).replaceAll('currentColor', FOREGROUND);
   if (inner.length > MAX_SVG_LENGTH) throw new TexError('수식이 너무 복잡합니다.');
 
-  // 여백과 배경을 두른 바깥 SVG로 감싼다
-  const outerWidth = Math.ceil(width + PADDING_PX * 2);
+  // 여백과 배경을 두른 바깥 SVG로 감싼다. 최소 너비보다 좁으면 좌우 여백을 늘려 가운데 정렬한다.
+  const outerWidth = Math.max(MIN_WIDTH_PX, Math.ceil(width + PADDING_PX * 2));
   const outerHeight = Math.ceil(height + PADDING_PX * 2);
+  const offsetX = (outerWidth - width) / 2;
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${outerWidth}" height="${outerHeight}">`
     + `<rect width="100%" height="100%" fill="${BACKGROUND}"/>`
-    + `<g transform="translate(${PADDING_PX} ${PADDING_PX})">${inner}</g>`
+    + `<g transform="translate(${offsetX} ${PADDING_PX})">${inner}</g>`
     + '</svg>';
 };
 

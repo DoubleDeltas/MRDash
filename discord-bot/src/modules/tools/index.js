@@ -1,15 +1,27 @@
-import { Events, MessageFlags } from 'discord.js';
+import { ApplicationCommandType, Events, MessageFlags } from 'discord.js';
 import { config } from '../../config.js';
 import math from './math.js';
 import dice from './dice.js';
+import deleteMessage from './delete-message.js';
 import { warmUp as warmUpTex } from './tex-renderer.js';
 import { warmUp as warmUpDice } from './dice-engine.js';
 
-// "테트라" 도구 모음 — 슬래시 명령 하나가 도구 하나.
-// 새 도구는 이 폴더에 { data: SlashCommandBuilder, execute(interaction) } 형태로 만들고 아래 목록에 추가한다.
-const tools = [math, dice];
+// "테트라" 도구 모음 — 명령 하나가 도구 하나.
+// 새 도구는 이 폴더에 { data: SlashCommandBuilder | ContextMenuCommandBuilder, execute(interaction) } 형태로
+// 만들고 아래 목록에 추가한다. 슬래시 명령과 메시지(우클릭) 명령을 함께 둘 수 있다.
+const tools = [math, dice, deleteMessage];
 
-const toolByName = new Map(tools.map((tool) => [tool.data.name, tool]));
+// 디스코드는 명령 종류마다 이름 공간이 따로라, 종류와 이름을 함께 키로 쓴다
+const toolKey = (type, name) => `${type}:${name}`;
+const toolByKey = new Map(tools.map((tool) => {
+  const { type, name } = tool.data.toJSON();
+  return [toolKey(type, name), tool];
+}));
+
+const describeTool = (tool) => {
+  const { type, name } = tool.data.toJSON();
+  return type === ApplicationCommandType.ChatInput ? `/${name}` : `"${name}"`;
+};
 
 // 전역 명령으로 등록해 봇이 들어간 모든 서버(와 봇 DM)에서 쓸 수 있게 한다.
 // 봇을 새 서버에 초대해도 재등록할 필요가 없다.
@@ -17,7 +29,7 @@ const toolByName = new Map(tools.map((tool) => [tool.data.name, tool]));
 const registerCommands = async (client) => {
   try {
     await client.application.commands.set(tools.map((tool) => tool.data.toJSON()));
-    console.log(`✅ 도구 명령 전역 등록: ${tools.map((tool) => `/${tool.data.name}`).join(', ')}`);
+    console.log(`✅ 도구 명령 전역 등록: ${tools.map(describeTool).join(', ')}`);
   } catch (error) {
     console.error('❌ 도구 명령 등록 실패:', error);
   }
@@ -56,14 +68,14 @@ export default {
     warmUpDice().catch((error) => console.error('❌ 주사위 엔진 준비 실패:', error));
 
     client.on(Events.InteractionCreate, async (interaction) => {
-      if (!interaction.isChatInputCommand()) return;
-      const tool = toolByName.get(interaction.commandName);
+      if (!interaction.isChatInputCommand() && !interaction.isMessageContextMenuCommand()) return;
+      const tool = toolByKey.get(toolKey(interaction.commandType, interaction.commandName));
       if (!tool) return;
 
       try {
         await tool.execute(interaction);
       } catch (error) {
-        console.error(`❌ /${interaction.commandName} 실행 실패:`, error);
+        console.error(`❌ ${describeTool(tool)} 실행 실패:`, error);
         await replyError(interaction, '명령을 처리하는 중 오류가 발생했습니다.');
       }
     });
