@@ -2,7 +2,7 @@ import { ApplicationCommandType, Events, MessageFlags } from 'discord.js';
 import { config } from '../../config.js';
 import math from './math.js';
 import dice from './dice.js';
-import servers from './servers.js';
+import servers, { createServerShortcut } from './servers.js';
 import deleteMessage from './delete-message.js';
 import { createEditCommand } from './edit-command.js';
 import { warmUp as warmUpTex } from './tex-renderer.js';
@@ -12,7 +12,12 @@ import { warmUp as warmUpDice } from './dice-engine.js';
 // 새 도구는 이 폴더에 { data: SlashCommandBuilder | ContextMenuCommandBuilder, execute(interaction) } 형태로
 // 만들고 아래 목록에 추가한다. 슬래시 명령과 메시지(우클릭) 명령을 함께 둘 수 있다.
 // 슬래시 명령에 edit 항목(edit-command.js 참고)을 두면 "명령 수정하기"로 응답을 수정할 수 있다.
-const commandTools = [math, dice, servers];
+const commandTools = [
+  math,
+  dice,
+  servers,
+  createServerShortcut('스퀀열림', '스킬풀 컨퀘스트'), // 디스코드 명령 이름에는 "?"를 쓸 수 없다
+];
 // 앱 메뉴에 "명령 수정하기" → "응답 제거하기" 순으로 보이도록 이 순서로 등록한다
 const tools = [...commandTools, createEditCommand(commandTools), deleteMessage];
 
