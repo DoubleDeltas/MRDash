@@ -2,6 +2,7 @@ import { ApplicationCommandType, Events, MessageFlags } from 'discord.js';
 import { config } from '../../config.js';
 import math from './math.js';
 import dice from './dice.js';
+import servers from './servers.js';
 import deleteMessage from './delete-message.js';
 import { createEditCommand } from './edit-command.js';
 import { warmUp as warmUpTex } from './tex-renderer.js';
@@ -11,7 +12,7 @@ import { warmUp as warmUpDice } from './dice-engine.js';
 // 새 도구는 이 폴더에 { data: SlashCommandBuilder | ContextMenuCommandBuilder, execute(interaction) } 형태로
 // 만들고 아래 목록에 추가한다. 슬래시 명령과 메시지(우클릭) 명령을 함께 둘 수 있다.
 // 슬래시 명령에 edit 항목(edit-command.js 참고)을 두면 "명령 수정하기"로 응답을 수정할 수 있다.
-const commandTools = [math, dice];
+const commandTools = [math, dice, servers];
 // 앱 메뉴에 "명령 수정하기" → "응답 제거하기" 순으로 보이도록 이 순서로 등록한다
 const tools = [...commandTools, createEditCommand(commandTools), deleteMessage];
 
@@ -81,6 +82,10 @@ export default {
         // 도구가 띄운 입력 폼의 제출 — customId 앞부분(modalPrefix)으로 어느 도구의 폼인지 가린다
         tool = tools.find((candidate) => candidate.modalPrefix && interaction.customId.startsWith(candidate.modalPrefix));
         run = () => tool.submitModal(interaction);
+      } else if (interaction.isButton()) {
+        // 도구가 메시지에 단 버튼 — 폼과 같은 방식으로 buttonPrefix로 가린다
+        tool = tools.find((candidate) => candidate.buttonPrefix && interaction.customId.startsWith(candidate.buttonPrefix));
+        run = () => tool.pressButton(interaction);
       }
       if (!tool) return;
 
