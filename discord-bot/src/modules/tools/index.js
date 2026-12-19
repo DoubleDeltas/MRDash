@@ -73,6 +73,17 @@ export default {
     warmUpDice().catch((error) => console.error('❌ 주사위 엔진 준비 실패:', error));
 
     client.on(Events.InteractionCreate, async (interaction) => {
+      if (interaction.isAutocomplete()) {
+        // 옵션 입력 중 후보 요청 — 오류 안내를 보낼 수 없는 요청이라 실패하면 기록만 한다
+        const target = toolByKey.get(toolKey(interaction.commandType, interaction.commandName));
+        try {
+          await target?.autocomplete?.(interaction);
+        } catch (error) {
+          console.error(`❌ /${interaction.commandName} 자동 완성 실패:`, error.message);
+        }
+        return;
+      }
+
       let tool;
       let run;
       if (interaction.isChatInputCommand() || interaction.isMessageContextMenuCommand()) {
