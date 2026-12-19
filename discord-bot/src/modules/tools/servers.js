@@ -169,6 +169,43 @@ const findServer = (servers, value) => {
 
 const LOAD_ERROR = '서버 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.';
 
+// name이 있으면 그 서버 카드만, 없으면 전체 목록의 첫 쪽으로 답한다
+const replyServers = async (interaction, name, notFoundMessage) => {
+  // 꺼진 서버는 응답 확인에만 3초가 걸려 디스코드 응답 제한(3초)을 넘으므로 먼저 응답을 미뤄 둔다
+  await interaction.deferReply();
+  let message;
+  try {
+    if (name) {
+      const server = findServer(await publicApi.getServers(), name);
+      if (!server) {
+        // 미뤄 둔 공개 응답을 지우고 입력한 사람에게만 알린다
+        await interaction.deleteReply();
+        await interaction.followUp({ content: notFoundMessage, flags: MessageFlags.Ephemeral });
+        return;
+      }
+      message = await buildCards([await loadEntry(server)]);
+    } else {
+      message = await buildPage(0);
+    }
+  } catch (error) {
+    console.error('❌ 서버 목록 조회 실패:', error);
+    message = { content: LOAD_ERROR };
+  }
+  await interaction.editReply(message);
+};
+
+/** "/서버 [serverName]"의 단축 명령을 만든다. serverName은 MRDash에 등록된 서버 이름 */
+export const createServerShortcut = (commandName, serverName) => ({
+  data: new SlashCommandBuilder()
+    .setName(commandName)
+    .setDescription(`${serverName} 서버가 열려 있는지와 접속자 수를 보여줍니다.`),
+  execute: (interaction) => replyServers(
+    interaction,
+    serverName,
+    `MRDash에서 "${serverName}" 서버를 찾지 못했어요. 서버 이름이 바뀌었을 수 있어요.`,
+  ),
+});
+
 // /서버 [이름] — MRDash에 등록된 서버와 지금 접속자 수를 서버마다 카드(embed) 하나로 보여준다.
 // 이름을 고르면 그 서버만 보여준다.
 export default {
@@ -181,31 +218,11 @@ export default {
       .setAutocomplete(true)),
 
   async execute(interaction) {
-    // 꺼진 서버는 응답 확인에만 3초가 걸려 디스코드 응답 제한(3초)을 넘으므로 먼저 응답을 미뤄 둔다
-    await interaction.deferReply();
-    const name = interaction.options.getString('이름');
-    let message;
-    try {
-      if (name) {
-        const server = findServer(await publicApi.getServers(), name);
-        if (!server) {
-          // 미뤄 둔 공개 응답을 지우고 입력한 사람에게만 알린다
-          await interaction.deleteReply();
-          await interaction.followUp({
-            content: '그 이름의 서버를 하나로 찾지 못했어요. 이름을 입력할 때 나오는 목록에서 골라 주세요.',
-            flags: MessageFlags.Ephemeral,
-          });
-          return;
-        }
-        message = await buildCards([await loadEntry(server)]);
-      } else {
-        message = await buildPage(0);
-      }
-    } catch (error) {
-      console.error('❌ 서버 목록 조회 실패:', error);
-      message = { content: LOAD_ERROR };
-    }
-    await interaction.editReply(message);
+    await replyServers(
+      interaction,
+      interaction.options.getString('이름'),
+      '그 이름의 서버를 하나로 찾지 못했어요. 이름을 입력할 때 나오는 목록에서 골라 주세요.',
+    );
   },
 
   // "이름" 옵션을 입력하는 동안 보여줄 서버 후보
