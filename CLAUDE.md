@@ -88,6 +88,7 @@ frontend:
   - `/스퀀열림`: `/서버 스킬풀 컨퀘스트`의 단축 명령 (`createServerShortcut(명령 이름, 서버 이름)`). 등록된 서버 이름으로 찾으므로 MRDash에서 서버 이름을 바꾸면 `tools/index.js`의 이름도 바꿔야 한다.
 - **HTTP API** (`modules/http-api`): 다른 내부 서비스가 테트라가 볼 수 있는 디스코드 데이터를 조회한다. `READONLY_API_SECRET`(또는 `INTERNAL_API_SECRET`)을 Bearer로 받는 GET 전용, 시크릿이 없으면 열지 않음. `mrdash-discord-bot:3100`(`BOT_HTTP_API_PORT`)으로 `ddeltas-net`·`mrd-net`에서만 접근, 공용 nginx에는 연결하지 않음.
   - `GET /health`(인증 없음), `GET /members/:discordId`(아니면 404), `GET /members?ids=a,b`(최대 100명, 멤버가 아니면 null). "마랜디" 서버 기준 `id`, `username`, `globalName`, `nickname`, `displayName`, `displayHexColor`(색 있는 역할이 없으면 null), `avatarUrl`(서버 프로필 아바타 우선), `roles`(높은 순, @everyone 제외), `joinedAt`, `bot`. 멤버 캐시(GuildMembers intent)에서 읽고 없으면 디스코드에 조회한다.
+  - `POST /graphql`(`graphql` 패키지, `http-api/graphql.js`): 같은 데이터를 `member(id)`, `members(ids)` 쿼리로. Query만 있어 읽기 전용 시크릿으로도 부를 수 있다(이 경로만 POST 허용). 본문 `{ query, variables, operationName }`, 응답 `{ data, errors }` — 문법·검증 오류는 400, 실행 중 오류는 200에 `errors`.
 - 기능은 `src/modules/<이름>/`에 `{ name, register(client) }` 형태로 만들고 `src/index.js`의 `modules`에 추가.
 - 환경변수: backend와 같은 서버의 `.env` 하나를 공유 (`.env.example`의 discord-bot 항목 참고). `BACKEND_INTERNAL_URL`은 기본값이 운영(`NODE_ENV=production`)이면 `http://mrdash-backend:3000/internal`, 로컬이면 `http://localhost:$PORT/internal`이라 보통 생략. Developer Portal에서 **Server Members Intent** 활성화 필요.
 

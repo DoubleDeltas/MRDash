@@ -1,6 +1,8 @@
 import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { config } from '../../config.js';
+import { MAX_IDS, findMemberData, isDiscordId } from './members.js';
+import { executeGraphql } from './graphql.js';
 
 // 다른 내부 서비스(마랜디위키 등)가 "테트라"가 볼 수 있는 디스코드 데이터를 조회하는 HTTP API.
 // 공용 nginx에는 연결하지 않고, docker 네트워크(ddeltas-net, mrd-net)에서 mrdash-discord-bot:<포트>로만 부른다.
@@ -9,9 +11,9 @@ import { config } from '../../config.js';
 //   GET /health                    인증 없음. 디스코드 연결 상태
 //   GET /members/:discordId        "마랜디" 서버 멤버 한 명
 //   GET /members?ids=id1,id2,...   여러 명 (최대 100명). 멤버가 아닌 id는 null
+//   POST /graphql                  같은 데이터를 GraphQL로 (스키마는 graphql.js). 조회만 있어 읽기 전용 시크릿으로 부를 수 있다
 
-const MAX_IDS = 100;
-const SNOWFLAKE = /^\d{17,20}$/;
+const MAX_BODY_BYTES = 100_000;
 
 const matches = (token, secret) => {
   if (!secret) return false;
@@ -33,37 +35,63 @@ const send = (res, status, body) => {
 const ok = (res, data) => send(res, 200, { success: true, data });
 const fail = (res, status, error) => send(res, status, { success: false, error });
 
-// 길드 멤버 → 응답. 디스코드 화면에 보이는 값(서버 별명, 역할 색)을 기준으로 한다.
-const toMemberData = (member) => ({
-  id: member.id,
-  username: member.user.username,
-  globalName: member.user.globalName,
-  nickname: member.nickname, // 이 서버에서 정한 별명 (없으면 null)
-  displayName: member.displayName, // 별명 → 전역 표시 이름 → 사용자명 순으로 화면에 보이는 이름
-  // 화면에 보이는 이름 색(색이 있는 가장 높은 역할). 색 있는 역할이 없으면 null — 디스코드는 기본 글자색으로 보여준다
-  displayHexColor: member.displayColor ? member.displayHexColor : null,
-  avatarUrl: member.displayAvatarURL({ extension: 'png', size: 256 }), // 서버 프로필 아바타가 있으면 그것
-  roles: member.roles.cache
-    .filter((role) => role.id !== member.guild.id) // @everyone 제외
-    .sort((a, b) => b.position - a.position)
-    .map((role) => ({ id: role.id, name: role.name, hexColor: role.color ? role.hexColor : null })),
-  joinedAt: member.joinedAt?.toISOString() ?? null,
-  bot: member.user.bot,
-});
-
-// 캐시에 없으면 디스코드에 물어본다. 멤버가 아니면 null
-const findMember = async (guild, id) => {
-  const cached = guild.members.cache.get(id);
-  if (cached) return cached;
-  try {
-    return await guild.members.fetch(id);
-  } catch {
-    return null;
+class BadRequest extends Error {
+  constructor(message, { closeConnection = false } = {}) {
+    super(message);
+    this.closeConnection = closeConnection;
   }
+}
+
+// 본문을 끝까지 읽지 않고 거절하면 남은 본문이 같은 연결의 다음 요청을 망가뜨리므로 연결을 닫는다
+const TOO_LARGE = () => new BadRequest('요청 본문이 너무 커요', { closeConnection: true });
+
+const readJson = async (req) => {
+  if (!(req.headers['content-type'] ?? '').startsWith('application/json')) {
+    throw new BadRequest('Content-Type은 application/json이어야 해요');
+  }
+  if (Number(req.headers['content-length']) > MAX_BODY_BYTES) throw TOO_LARGE();
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) throw TOO_LARGE();
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw new BadRequest('요청 본문이 올바른 JSON이 아니에요');
+  }
+};
+
+// GraphQL 응답 형식({ data, errors })으로 답한다
+const handleGraphql = async (client, req, res) => {
+  const graphqlError = (status, message) => send(res, status, { errors: [{ message }] });
+  if (!isAuthorized(req)) return graphqlError(401, 'Unauthorized');
+  if (!client.isReady()) return graphqlError(503, 'Discord client is not ready');
+  const guild = client.guilds.cache.get(config.guildId);
+  if (!guild) return graphqlError(503, 'Bot is not in the MRD guild');
+
+  let body;
+  try {
+    body = await readJson(req);
+  } catch (error) {
+    if (!(error instanceof BadRequest)) throw error;
+    if (error.closeConnection) res.setHeader('Connection', 'close');
+    return graphqlError(400, error.message);
+  }
+  if (typeof body?.query !== 'string') return graphqlError(400, 'query가 필요해요');
+  const result = await executeGraphql(body, guild);
+  // 문법·검증 오류로 실행하지 못했으면(data 없음) 400, 실행했으면 일부 오류가 있어도 200
+  return send(res, result.data === undefined ? 400 : 200, result);
 };
 
 const handle = async (client, req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  if (url.pathname === '/graphql') {
+    if (req.method !== 'POST') return fail(res, 405, 'Method not allowed');
+    return handleGraphql(client, req, res);
+  }
   if (req.method !== 'GET') return fail(res, 405, 'Method not allowed');
   if (url.pathname === '/health') return ok(res, { ready: client.isReady() });
   if (!isAuthorized(req)) return fail(res, 401, 'Unauthorized');
@@ -75,18 +103,18 @@ const handle = async (client, req, res) => {
   const single = /^\/members\/([^/]+)$/.exec(url.pathname);
   if (single) {
     const id = decodeURIComponent(single[1]);
-    if (!SNOWFLAKE.test(id)) return fail(res, 400, 'Invalid discord id');
-    const member = await findMember(guild, id);
-    return member ? ok(res, toMemberData(member)) : fail(res, 404, 'Not a member');
+    if (!isDiscordId(id)) return fail(res, 400, 'Invalid discord id');
+    const member = await findMemberData(guild, id);
+    return member ? ok(res, member) : fail(res, 404, 'Not a member');
   }
 
   if (url.pathname === '/members') {
     const ids = [...new Set((url.searchParams.get('ids') ?? '').split(',').map((id) => id.trim()).filter(Boolean))];
-    if (ids.length === 0 || ids.length > MAX_IDS || !ids.every((id) => SNOWFLAKE.test(id))) {
+    if (ids.length === 0 || ids.length > MAX_IDS || !ids.every(isDiscordId)) {
       return fail(res, 400, `ids에 디스코드 id를 쉼표로 1~${MAX_IDS}개 넣어 주세요`);
     }
-    const members = await Promise.all(ids.map((id) => findMember(guild, id)));
-    return ok(res, Object.fromEntries(ids.map((id, i) => [id, members[i] ? toMemberData(members[i]) : null])));
+    const members = await Promise.all(ids.map((id) => findMemberData(guild, id)));
+    return ok(res, Object.fromEntries(ids.map((id, i) => [id, members[i]])));
   }
 
   return fail(res, 404, 'Not found');
