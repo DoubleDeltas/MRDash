@@ -1,5 +1,5 @@
 import { GraphQLError, buildSchema, graphql } from 'graphql';
-import { MAX_IDS, findMemberData, isDiscordId } from './members.js';
+import { MAX_IDS, findMemberData, isDiscordId, listMemberData } from './members.js';
 
 // POST /graphql — REST와 같은 데이터를 GraphQL로. 조회(Query)만 있어 읽기 전용이다.
 // 요청 본문: { "query": "...", "variables": {...}, "operationName": "..." } (application/json)
@@ -37,6 +37,8 @@ const schema = buildSchema(`
     member(id: ID!): Member
     "여러 명 (최대 ${MAX_IDS}명). ids와 같은 순서, 멤버가 아니면 null"
     members(ids: [ID!]!): [Member]!
+    "전체 멤버 (봇 계정 포함, 서버에 들어온 순서)"
+    allMembers: [Member!]!
   }
 `);
 
@@ -53,6 +55,14 @@ const rootValue = {
     if (ids.length > MAX_IDS) throw new GraphQLError(`ids는 최대 ${MAX_IDS}개까지예요`);
     ids.forEach(checkId);
     return Promise.all(ids.map((id) => findMemberData(guild, id)));
+  },
+  allMembers: async (_args, { guild }) => {
+    try {
+      return await listMemberData(guild);
+    } catch (error) {
+      console.error('❌ 전체 멤버 조회 실패:', error.message);
+      throw new GraphQLError('Failed to fetch members');
+    }
   },
 };
 
