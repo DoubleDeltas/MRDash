@@ -39,7 +39,12 @@ services:
     env_file: .env
     depends_on:
       - backend
+    # 다른 내부 서비스(마랜디위키 등)가 HTTP API(mrdash-discord-bot:3100)를 부를 수 있도록 ddeltas-net에도 붙인다.
+    # 공용 nginx로는 노출하지 않는다.
+    expose:
+      - "3100"
     networks:
+      - ddeltas-net
       - mrd-net
 
   # Minecraft 서버(DOCKER 타입) ↔ backend 브리지.
