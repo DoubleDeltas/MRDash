@@ -33,3 +33,27 @@ export const findMemberData = async (guild, id) => {
     return null;
   }
 };
+
+// 전체 목록 요청은 디스코드가 엄격히 제한하므로, 캐시가 덜 찼을 때만 최대 1분에 한 번 요청한다.
+// 한 번 채운 캐시는 GuildMembers intent의 입장·퇴장·변경 이벤트로 최신 상태가 유지된다.
+const REFETCH_INTERVAL_MS = 60_000;
+let fetching = null;
+let lastFetchedAt = -Infinity;
+
+const ensureAllMembers = async (guild) => {
+  if (guild.members.cache.size >= guild.memberCount) return;
+  if (!fetching && Date.now() - lastFetchedAt < REFETCH_INTERVAL_MS) return;
+  // 동시에 들어온 요청은 진행 중인 조회를 함께 기다린다
+  fetching ??= guild.members.fetch()
+    .then(() => { lastFetchedAt = Date.now(); })
+    .finally(() => { fetching = null; });
+  await fetching;
+};
+
+/** 전체 멤버 응답 (봇 계정 포함, 서버에 들어온 순서). 목록을 다 받지 못하면 일부만 주지 않고 오류를 던진다 */
+export const listMemberData = async (guild) => {
+  await ensureAllMembers(guild);
+  return [...guild.members.cache.values()]
+    .sort((a, b) => (a.joinedTimestamp ?? 0) - (b.joinedTimestamp ?? 0))
+    .map(toMemberData);
+};

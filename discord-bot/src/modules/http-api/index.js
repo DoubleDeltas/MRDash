@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { config } from '../../config.js';
-import { MAX_IDS, findMemberData, isDiscordId } from './members.js';
+import { MAX_IDS, findMemberData, isDiscordId, listMemberData } from './members.js';
 import { executeGraphql } from './graphql.js';
 
 // 다른 내부 서비스(마랜디위키 등)가 "테트라"가 볼 수 있는 디스코드 데이터를 조회하는 HTTP API.
@@ -10,6 +10,7 @@ import { executeGraphql } from './graphql.js';
 //
 //   GET /health                    인증 없음. 디스코드 연결 상태
 //   GET /members/:discordId        "마랜디" 서버 멤버 한 명
+//   GET /members                   전체 멤버 배열 (봇 계정 포함)
 //   GET /members?ids=id1,id2,...   여러 명 (최대 100명). 멤버가 아닌 id는 null
 //   POST /graphql                  같은 데이터를 GraphQL로 (스키마는 graphql.js). 조회만 있어 읽기 전용 시크릿으로 부를 수 있다
 
@@ -109,6 +110,14 @@ const handle = async (client, req, res) => {
   }
 
   if (url.pathname === '/members') {
+    if (!url.searchParams.has('ids')) {
+      try {
+        return ok(res, await listMemberData(guild));
+      } catch (error) {
+        console.error('❌ 전체 멤버 조회 실패:', error.message);
+        return fail(res, 503, 'Failed to fetch members');
+      }
+    }
     const ids = [...new Set((url.searchParams.get('ids') ?? '').split(',').map((id) => id.trim()).filter(Boolean))];
     if (ids.length === 0 || ids.length > MAX_IDS || !ids.every(isDiscordId)) {
       return fail(res, 400, `ids에 디스코드 id를 쉼표로 1~${MAX_IDS}개 넣어 주세요`);
