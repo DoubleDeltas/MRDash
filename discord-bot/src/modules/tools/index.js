@@ -17,6 +17,7 @@ const commandTools = [
   dice,
   servers,
   createServerShortcut('스퀀열림', '스킬풀 컨퀘스트'), // 디스코드 명령 이름에는 "?"를 쓸 수 없다
+  createServerShortcut('썬릿밸리열림', '썬릿밸리'),
 ];
 // 앱 메뉴에 "명령 수정하기" → "응답 제거하기" 순으로 보이도록 이 순서로 등록한다
 const tools = [...commandTools, createEditCommand(commandTools), deleteMessage];
